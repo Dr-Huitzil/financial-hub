@@ -1,4 +1,8 @@
-import { parseLocalDate } from '../utils/dateUtils';
+import { parseLocalDate } from "../utils/dateUtils.js";
+import {
+  calculateAllAccountBalances,
+  normalizeAccountName,
+} from "../domain/ledgerMath.js";
 // Financial Data Aggregator and Sync Layer
 // Converts raw transactions list into exact structures required by dashboard tabs
 
@@ -60,19 +64,27 @@ export function aggregateFinancialData(transactions, savingsGoalsList = [], star
       if (activeYear && txDate.getFullYear() !== activeYear) return;
       if (txDate.getMonth() === idx) {
         const amt = parseFloat(tx.amount || 0);
-        if (tx.type === "Income") income += amt;
-        else if (tx.type === "Expense") expenses += amt;
-        else if (tx.type === "Bill") bills += amt;
-        else if (tx.type === "Debt") debts += amt;
+        if (tx.type === "Income") {
+          income += amt;
+          if (normalizeAccountName(tx.account) === "Savings Pool") {
+            savings += amt;
+          }
+        } else if (tx.type === "Transfer") {
+          if (normalizeAccountName(tx.toAccount) === "Savings Pool") {
+            savings += amt;
+          }
+          if (normalizeAccountName(tx.fromAccount) === "Savings Pool") {
+            savings -= amt;
+          }
+        } else if (tx.type === "Expense") {
+          expenses += amt;
+        } else if (tx.type === "Bill") {
+          bills += amt;
+        } else if (tx.type === "Debt") {
+          debts += amt;
+        }
       }
     });
-
-    // In demo/excel, let's also attribute savings goal values to January/February for visual richness
-    if (idx === 0) { // Jan
-      savings = 0.00;
-    } else if (idx === 1) { // Feb
-      savings = 10.00;
-    }
 
     return {
       month: mName,
@@ -80,7 +92,7 @@ export function aggregateFinancialData(transactions, savingsGoalsList = [], star
       expenses: Math.round(expenses * 100) / 100,
       bills: Math.round(bills * 100) / 100,
       debts: Math.round(debts * 100) / 100,
-      savings
+      savings: Math.round(Math.max(0, savings) * 100) / 100
     };
   });
 
@@ -92,7 +104,7 @@ export function aggregateFinancialData(transactions, savingsGoalsList = [], star
   transactions.forEach((tx) => {
     if (!tx.date) return;
     if (activeYear && parseLocalDate(tx.date).getFullYear() !== activeYear) return;
-    if (tx.type === "Income") return; // Only expenses, bills, and debts in breakdown
+    if (tx.type === "Income" || tx.type === "Transfer") return; // Only expenses, bills, and debts in breakdown
     const amt = parseFloat(tx.amount || 0);
     const cat = tx.category || "Uncategorized";
     catSums[cat] = (catSums[cat] || 0) + amt;
@@ -117,11 +129,11 @@ export function aggregateFinancialData(transactions, savingsGoalsList = [], star
   }
 
   // 4. Investment Growth Data
-  // Build dynamic growth from actual savings pool account value!
-  const currentSavings = calculatedBalancesForInvestments(transactions, startingBalances, activeYear)["Savings Pool"] || 4500;
-  const monthlyContrib = 500; // default simulate
+  // Build dynamic growth from actual savings pool account value
+  const allBalances = calculateAllAccountBalances(transactions, startingBalances, activeYear);
+  const currentSavings = allBalances["Savings Pool"] ?? 0;
+  const monthlyContrib = 0;
   const investmentGrowthData = MONTH_SHORT.map((shortName, idx) => {
-    // Standard growth simulation starting from currentSavings
     const factor = Math.pow(1 + 0.08 / 12, idx + 1);
     const cumulativeContrib = monthlyContrib * (idx + 1);
     const estimatedBalance = currentSavings * factor + cumulativeContrib;
@@ -228,40 +240,4 @@ export function aggregateFinancialData(transactions, savingsGoalsList = [], star
     annualRunningBalance,
     thirtyDayBalance
   };
-}
-
-function calculatedBalancesForInvestments(transactions, startingBalances = {}, activeYear) {
-  const STARTING_BALANCES = {
-    Checking: startingBalances?.Checking || 0,
-    "Prepaid Card": 0,
-    "Gift Card": 0,
-    "Cash Envelopes": 0,
-    "Cash Wallet": 0,
-    "Savings Pool": startingBalances?.["Savings Pool"] || 0
-  };
-
-  const calculatedBalances = { ...STARTING_BALANCES };
-  transactions.forEach((tx) => {
-    if (!tx.date) return;
-    if (activeYear && parseLocalDate(tx.date).getFullYear() > activeYear) return;
-
-    const amt = parseFloat(tx.amount || 0);
-    if (tx.type === "Transfer") {
-      if (tx.toAccount) {
-        calculatedBalances[tx.toAccount] = (calculatedBalances[tx.toAccount] || 0) + amt;
-      }
-      if (tx.fromAccount) {
-        calculatedBalances[tx.fromAccount] = (calculatedBalances[tx.fromAccount] || 0) - amt;
-      }
-    } else {
-      const acct = tx.account || "Checking";
-      if (tx.type === "Income") {
-        calculatedBalances[acct] = (calculatedBalances[acct] || 0) + amt;
-      } else {
-        calculatedBalances[acct] = (calculatedBalances[acct] || 0) - amt;
-      }
-    }
-  });
-
-  return calculatedBalances;
 }

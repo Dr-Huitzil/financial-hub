@@ -1,6 +1,6 @@
-import React from "react";
+import { useEffect } from "react";
 import styles from "./SettingsModal.module.css";
-import { useApp } from "../context/AppContext.jsx";
+import { useApp } from "../context/useApp.js";
 
 /**
  * SettingsModal component rendering a skeuomorphic modal popover sheet.
@@ -18,6 +18,15 @@ export default function SettingsModal({ isOpen, onClose }) {
     setTimeCostMode, 
     isEmploymentIncomplete 
   } = useApp();
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape" && onClose) onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 

@@ -1,18 +1,18 @@
-import { parseLocalDate } from '../../utils/dateUtils';
-import React, { useState, useEffect } from "react";
+import { parseLocalDate, formatLocalISODate } from '../../utils/dateUtils';
+import { useState, useEffect } from "react";
 import styles from "./BudgetFolder.module.css";
-import { useApp } from "../../context/AppContext.jsx";
+import { useApp } from "../../context/useApp.js";
 
 /**
  * BudgetFolder component representing the "Inner Manila Folder" of the budget sheet.
  * Features 12 horizontal tabs for month switching, full seamless tab merging styling,
- * a commented Firebase Firestore dynamic listener hookup, and monospace mechanical numbering.
+ * and monospace mechanical numbering.
  * 
  * @param {Array} transactions - Array of raw transaction objects
  * @param {Object} budgetLimits - Budget limit target caps from state
  * @param {Object} categories - Available categories list
- * @param {function} onAddTransaction - Voucher submission handler
  * @param {function} onDeleteTransaction - Voucher voiding handler
+ * @param {function} onUpdateTransaction - Voucher update handler
  */
 const formatDateCompact = (isoString) => {
   if (!isoString) return "";
@@ -26,7 +26,6 @@ export default function BudgetFolder({
   transactions = [], 
   budgetLimits = {}, 
   categories = {}, 
-  onAddTransaction,
   onDeleteTransaction,
   onUpdateTransaction
 }) {
@@ -37,14 +36,7 @@ export default function BudgetFolder({
   const [activeMonth, setActiveMonth] = useState(MONTHS[currentMonthIndex]);
   const [viewLimit, setViewLimit] = useState("10");
 
-  const { activeYear, setActiveYear, isReadOnly, formatValue } = useApp();
-
-  // Form states for new transaction voucher
-  const [txDesc, setTxDesc] = useState("");
-  const [txAmount, setTxAmount] = useState("");
-  const [txCategory, setTxCategory] = useState("");
-  const [txType, setTxType] = useState("Expense");
-  const [txDate, setTxDate] = useState(new Date().toISOString().split("T")[0]);
+  const { activeYear, isReadOnly, formatValue } = useApp();
 
   // States for viewing/editing transaction details
   const [selectedTx, setSelectedTx] = useState(null);
@@ -55,6 +47,18 @@ export default function BudgetFolder({
   const [editType, setEditType] = useState("Expense");
   const [editDate, setEditDate] = useState("");
 
+  useEffect(() => {
+    if (!selectedTx) return;
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") {
+        setSelectedTx(null);
+        setIsEditing(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedTx]);
+
   const handleRowClick = (tx) => {
     setSelectedTx(tx);
     setIsEditing(false);
@@ -62,7 +66,7 @@ export default function BudgetFolder({
     setEditAmount(tx.amount || "");
     setEditCategory(tx.category || "");
     setEditType(tx.type || "Expense");
-    setEditDate(tx.date ? tx.date.split("T")[0] : new Date().toISOString().split("T")[0]);
+    setEditDate(tx.date ? tx.date.split("T")[0] : formatLocalISODate(new Date()));
   };
 
   const handleEditSubmit = (e) => {
@@ -151,7 +155,7 @@ export default function BudgetFolder({
    */
   const getWeekBucket = (isoDate) => {
     if (!isoDate) return 0;
-    const day = new Date(isoDate).getDate();
+    const day = parseLocalDate(isoDate).getDate();
     return Math.ceil(day / 7);
   };
 
@@ -224,30 +228,10 @@ export default function BudgetFolder({
     .reduce((sum, tx) => sum + parseFloat(tx.amount || 0), 0);
 
   const totalOutflows = monthlyTx
-    .filter(tx => tx.type !== "Income")
+    .filter(tx => tx.type !== "Income" && tx.type !== "Transfer")
     .reduce((sum, tx) => sum + parseFloat(tx.amount || 0), 0);
 
   const remainingBalance = totalIncome - totalOutflows;
-
-  const handleSubmitVoucher = (e) => {
-    e.preventDefault();
-    if (!txDesc.trim() || !txAmount || !txCategory) return;
-
-    const newTx = {
-      description: txDesc.trim(),
-      amount: parseFloat(txAmount) || 0,
-      category: txCategory,
-      type: txType,
-      date: txDate
-    };
-
-    if (onAddTransaction) {
-      onAddTransaction(newTx);
-    }
-
-    setTxDesc("");
-    setTxAmount("");
-  };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", width: "100%" }}>
@@ -422,17 +406,24 @@ export default function BudgetFolder({
           alignItems: "center",
           zIndex: 9999
         }} onClick={() => setSelectedTx(null)}>
-          <div className="tactile-card" style={{
-            width: "380px",
-            backgroundColor: "var(--color-paper-light)",
-            border: "3.5px solid var(--color-ink-dark)",
-            boxShadow: "0 25px 50px rgba(0,0,0,0.35)",
-            padding: "26px",
-            position: "relative",
-            transform: "rotate(-1deg)",
-            backgroundImage: "radial-gradient(var(--color-paper-grid) 1px, transparent 1px)",
-            backgroundSize: "18px 18px"
-          }} onClick={(e) => e.stopPropagation()}>
+          <div
+            className="tactile-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Transaction Voucher Details"
+            style={{
+              width: "min(380px, calc(100vw - 24px))",
+              backgroundColor: "var(--color-paper-light)",
+              border: "3.5px solid var(--color-ink-dark)",
+              boxShadow: "0 25px 50px rgba(0,0,0,0.35)",
+              padding: "26px",
+              position: "relative",
+              transform: "rotate(-1deg)",
+              backgroundImage: "radial-gradient(var(--color-paper-grid) 1px, transparent 1px)",
+              backgroundSize: "18px 18px"
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
             
             {/* Skeuomorphic Stamp Box */}
             <span className={`stamp stamp-${isEditing ? (editType === "Income" ? "green" : (editType === "Bill" ? "blue" : "red")) : (selectedTx.type === "Income" ? "green" : (selectedTx.type === "Bill" ? "blue" : "red"))}`} style={{

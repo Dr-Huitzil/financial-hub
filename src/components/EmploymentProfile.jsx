@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { useApp } from "../context/AppContext.jsx";
+import { useState } from "react";
+import { useApp } from "../context/useApp.js";
 import styles from "./EmploymentProfile.module.css";
 
 /**

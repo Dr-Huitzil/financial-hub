@@ -37,30 +37,38 @@ export function generateDemoTransactions() {
   const txs = [];
   let idCounter = 1;
 
-  // Let's generate data for January to May 2026
-  const months = [
-    { name: "Jan", year: 2026, days: 31, numIndex: 0 },
-    { name: "Feb", year: 2026, days: 28, numIndex: 1 },
-    { name: "Mar", year: 2026, days: 31, numIndex: 2 },
-    { name: "Apr", year: 2026, days: 30, numIndex: 3 },
-    { name: "May", year: 2026, days: 19, numIndex: 4 } // up to today's date May 19, 2026!
-  ];
+  const now = new Date();
+  const demoYear = now.getFullYear();
+  const currentMonthIdx = now.getMonth();
+  const monthNamesShort = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+  const months = Array.from({ length: currentMonthIdx + 1 }, (_, idx) => {
+    const daysInMonth = new Date(demoYear, idx + 1, 0).getDate();
+    return {
+      name: monthNamesShort[idx],
+      year: demoYear,
+      days: idx === currentMonthIdx ? now.getDate() : daysInMonth,
+      numIndex: idx,
+    };
+  });
 
   months.forEach((m) => {
-    // 1. Double Paychecks every month on 7th and 22nd
-    txs.push({
-      id: `demo-${idCounter++}`,
-      date: `${m.year}-${String(m.numIndex + 1).padStart(2, "0")}-07`,
-      type: "Income",
-      category: "Paycheck 1",
-      amount: 2730.60,
-      account: "Checking",
-      description: "Payroll Direct Deposit",
-      person: "Ivan",
-      paid: true
-    });
+    // 1. Double Paychecks every month on 7th and 22nd (only if day has occurred)
+    if (m.days >= 7) {
+      txs.push({
+        id: `demo-${idCounter++}`,
+        date: `${m.year}-${String(m.numIndex + 1).padStart(2, "0")}-07`,
+        type: "Income",
+        category: "Paycheck 1",
+        amount: 2730.60,
+        account: "Checking",
+        description: "Payroll Direct Deposit",
+        person: "Ivan",
+        paid: true
+      });
+    }
 
-    if (m.name !== "May" || m.days >= 22) {
+    if (m.days >= 22) {
       txs.push({
         id: `demo-${idCounter++}`,
         date: `${m.year}-${String(m.numIndex + 1).padStart(2, "0")}-22`,
@@ -75,45 +83,49 @@ export function generateDemoTransactions() {
     }
 
     // 2. Rent on 5th
-    txs.push({
-      id: `demo-${idCounter++}`,
-      date: `${m.year}-${String(m.numIndex + 1).padStart(2, "0")}-05`,
-      type: "Bill",
-      category: "Rent",
-      amount: 600.00,
-      account: "Checking",
-      description: "Monthly Rent Reconciled",
-      person: "Ivan",
-      paid: true
-    });
+    if (m.days >= 5) {
+      txs.push({
+        id: `demo-${idCounter++}`,
+        date: `${m.year}-${String(m.numIndex + 1).padStart(2, "0")}-05`,
+        type: "Bill",
+        category: "Rent",
+        amount: 600.00,
+        account: "Checking",
+        description: "Monthly Rent Reconciled",
+        person: "Ivan",
+        paid: true
+      });
+    }
 
     // 3. Recurring Utilities
     // Electricity on 3rd
-    txs.push({
-      id: `demo-${idCounter++}`,
-      date: `${m.year}-${String(m.numIndex + 1).padStart(2, "0")}-03`,
-      type: "Bill",
-      category: "Electricity",
-      amount: 120.00,
-      account: "Checking",
-      description: "Power Utility Grid",
-      person: "Ivan",
-      paid: true
-    });
-    // Cricket mobile on 3rd
-    txs.push({
-      id: `demo-${idCounter++}`,
-      date: `${m.year}-${String(m.numIndex + 1).padStart(2, "0")}-03`,
-      type: "Bill",
-      category: "Cricket",
-      amount: 100.00,
-      account: "Checking",
-      description: "Cricket Wireless Phone Plan",
-      person: "Ivan",
-      paid: true
-    });
+    if (m.days >= 3) {
+      txs.push({
+        id: `demo-${idCounter++}`,
+        date: `${m.year}-${String(m.numIndex + 1).padStart(2, "0")}-03`,
+        type: "Bill",
+        category: "Electricity",
+        amount: 120.00,
+        account: "Checking",
+        description: "Power Utility Grid",
+        person: "Ivan",
+        paid: true
+      });
+      // Cricket mobile on 3rd
+      txs.push({
+        id: `demo-${idCounter++}`,
+        date: `${m.year}-${String(m.numIndex + 1).padStart(2, "0")}-03`,
+        type: "Bill",
+        category: "Cricket",
+        amount: 100.00,
+        account: "Checking",
+        description: "Cricket Wireless Phone Plan",
+        person: "Ivan",
+        paid: true
+      });
+    }
     // WiFi on 28th
-    if (m.name !== "May" || m.days >= 28) {
+    if (m.days >= 28) {
       txs.push({
         id: `demo-${idCounter++}`,
         date: `${m.year}-${String(m.numIndex + 1).padStart(2, "0")}-28`,
@@ -127,55 +139,61 @@ export function generateDemoTransactions() {
       });
     }
     // YouTube Premium on 7th
-    txs.push({
-      id: `demo-${idCounter++}`,
-      date: `${m.year}-${String(m.numIndex + 1).padStart(2, "0")}-07`,
-      type: "Bill",
-      category: "YouTube Premium",
-      amount: 22.99,
-      account: "Checking",
-      description: "YouTube Premium Subscription",
-      person: "Ivan",
-      paid: true
-    });
+    if (m.days >= 7) {
+      txs.push({
+        id: `demo-${idCounter++}`,
+        date: `${m.year}-${String(m.numIndex + 1).padStart(2, "0")}-07`,
+        type: "Bill",
+        category: "YouTube Premium",
+        amount: 22.99,
+        account: "Checking",
+        description: "YouTube Premium Subscription",
+        person: "Ivan",
+        paid: true
+      });
+    }
 
     // 4. Regular Debt Payments
     // Discover It CC on 1st
-    txs.push({
-      id: `demo-${idCounter++}`,
-      date: `${m.year}-${String(m.numIndex + 1).padStart(2, "0")}-01`,
-      type: "Debt",
-      category: "Discover It",
-      amount: 20.00,
-      account: "Checking",
-      description: "Credit Card Minimum Due",
-      person: "Ivan",
-      paid: true
-    });
+    if (m.days >= 1) {
+      txs.push({
+        id: `demo-${idCounter++}`,
+        date: `${m.year}-${String(m.numIndex + 1).padStart(2, "0")}-01`,
+        type: "Debt",
+        category: "Discover It",
+        amount: 20.00,
+        account: "Checking",
+        description: "Credit Card Minimum Due",
+        person: "Ivan",
+        paid: true
+      });
+    }
     // Freedom Chase CC on 8th
-    txs.push({
-      id: `demo-${idCounter++}`,
-      date: `${m.year}-${String(m.numIndex + 1).padStart(2, "0")}-08`,
-      type: "Debt",
-      category: "Freedom Chase",
-      amount: 20.00,
-      account: "Checking",
-      description: "Chase CC Reconcile",
-      person: "Ivan",
-      paid: true
-    });
-    // Amazon Chase CC on 8th
-    txs.push({
-      id: `demo-${idCounter++}`,
-      date: `${m.year}-${String(m.numIndex + 1).padStart(2, "0")}-08`,
-      type: "Debt",
-      category: "Amazon Chase",
-      amount: 20.00,
-      account: "Checking",
-      description: "Amazon Rewards Card",
-      person: "Ivan",
-      paid: true
-    });
+    if (m.days >= 8) {
+      txs.push({
+        id: `demo-${idCounter++}`,
+        date: `${m.year}-${String(m.numIndex + 1).padStart(2, "0")}-08`,
+        type: "Debt",
+        category: "Freedom Chase",
+        amount: 20.00,
+        account: "Checking",
+        description: "Chase CC Reconcile",
+        person: "Ivan",
+        paid: true
+      });
+      // Amazon Chase CC on 8th
+      txs.push({
+        id: `demo-${idCounter++}`,
+        date: `${m.year}-${String(m.numIndex + 1).padStart(2, "0")}-08`,
+        type: "Debt",
+        category: "Amazon Chase",
+        amount: 20.00,
+        account: "Checking",
+        description: "Amazon Rewards Card",
+        person: "Ivan",
+        paid: true
+      });
+    }
 
     // 5. Random Variable Expenses (12 to 18 transactions per month)
     const numExpenses = 12 + Math.floor(Math.random() * 7);

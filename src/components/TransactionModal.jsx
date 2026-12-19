@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
+import { formatLocalISODate } from "../utils/dateUtils";
 
 /**
  * TransactionModal component
@@ -15,10 +16,19 @@ export default function TransactionModal({ categories = {}, onAddTransaction }) 
   const [localError, setLocalError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const [batchRows, setBatchRows] = useState([
-    { id: 1, date: new Date().toISOString().split("T")[0], description: "", amount: "", type: "Expense", category: "" },
-    { id: 2, date: new Date().toISOString().split("T")[0], description: "", amount: "", type: "Expense", category: "" },
-    { id: 3, date: new Date().toISOString().split("T")[0], description: "", amount: "", type: "Expense", category: "" }
+  const createEmptyBatchRow = (offset = 0) => ({
+    id: `${Date.now()}-${offset}-${Math.random().toString(36).slice(2, 6)}`,
+    date: formatLocalISODate(new Date()),
+    description: "",
+    amount: "",
+    type: "Expense",
+    category: categories["Expense"]?.[0] || ""
+  });
+
+  const [batchRows, setBatchRows] = useState(() => [
+    createEmptyBatchRow(1),
+    createEmptyBatchRow(2),
+    createEmptyBatchRow(3)
   ]);
 
   // Form states for transaction record
@@ -26,7 +36,7 @@ export default function TransactionModal({ categories = {}, onAddTransaction }) 
   const [amount, setAmount] = useState("");
   const [category, setCategory] = useState("");
   const [type, setType] = useState("Expense");
-  const [date, setDate] = useState(new Date().toISOString().split("T")[0]);
+  const [date, setDate] = useState(() => formatLocalISODate(new Date()));
 
   // Search & Filter Category States
   const [isCategoryDropdownOpen, setIsCategoryDropdownOpen] = useState(false);
@@ -34,7 +44,22 @@ export default function TransactionModal({ categories = {}, onAddTransaction }) 
 
   // Account states for transfers
   const [fromAccount, setFromAccount] = useState("Checking");
-  const [toAccount, setToAccount] = useState("Savings");
+  const [toAccount, setToAccount] = useState("Savings Pool");
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") {
+        if (isCategoryDropdownOpen) {
+          setIsCategoryDropdownOpen(false);
+        } else {
+          setIsOpen(false);
+        }
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, isCategoryDropdownOpen]);
 
   // Compute filtered categories matching selected Voucher Class (type)
   const categoryOptions = categories[type] || [];
@@ -86,12 +111,13 @@ export default function TransactionModal({ categories = {}, onAddTransaction }) 
       // Reset form states & close modal
       setDesc("");
       setAmount("");
+      setDate(formatLocalISODate(new Date()));
       setCategorySearchQuery("");
       setIsCategoryDropdownOpen(false);
       setBatchRows([
-        { id: Date.now(), date: new Date().toISOString().split("T")[0], description: "", amount: "", type: "Expense", category: categories["Expense"]?.[0] || "" },
-        { id: Date.now()+1, date: new Date().toISOString().split("T")[0], description: "", amount: "", type: "Expense", category: categories["Expense"]?.[0] || "" },
-        { id: Date.now()+2, date: new Date().toISOString().split("T")[0], description: "", amount: "", type: "Expense", category: categories["Expense"]?.[0] || "" }
+        createEmptyBatchRow(1),
+        createEmptyBatchRow(2),
+        createEmptyBatchRow(3)
       ]);
       setIsOpen(false);
     } catch (err) {
@@ -125,6 +151,9 @@ export default function TransactionModal({ categories = {}, onAddTransaction }) 
         <div className="modal-overlay" onClick={() => setIsOpen(false)}>
           <div 
             className="modal-card manila-folder-modal" 
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="tx-modal-title"
             style={{ maxWidth: entryMode === "batch" ? "850px" : undefined, transition: "max-width 0.3s ease" }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -137,10 +166,10 @@ export default function TransactionModal({ categories = {}, onAddTransaction }) 
             {/* Modal Header */}
             <div className="modal-header">
               <div>
-                <h3 className="modal-title">ADD NEW PURCHASE</h3>
+                <h3 className="modal-title" id="tx-modal-title">ADD NEW PURCHASE</h3>
                 <span className="modal-subtitle">Enter purchase details below</span>
               </div>
-              <button className="modal-close-btn" onClick={() => setIsOpen(false)}>&times;</button>
+              <button type="button" className="modal-close-btn" aria-label="Close modal" onClick={() => setIsOpen(false)}>&times;</button>
             </div>
 
             {/* Entry Mode Toggle */}
@@ -395,7 +424,7 @@ export default function TransactionModal({ categories = {}, onAddTransaction }) 
                          className="form-input"
                        >
                          <option value="Checking">Checking</option>
-                         <option value="Savings">Savings</option>
+                         <option value="Savings Pool">Savings Pool</option>
                          <option value="Physical Cash">Physical Cash</option>
                        </select>
                      </div>
@@ -408,7 +437,7 @@ export default function TransactionModal({ categories = {}, onAddTransaction }) 
                          className="form-input"
                        >
                          <option value="Checking">Checking</option>
-                         <option value="Savings">Savings</option>
+                         <option value="Savings Pool">Savings Pool</option>
                          <option value="Physical Cash">Physical Cash</option>
                        </select>
                      </div>
@@ -448,32 +477,28 @@ export default function TransactionModal({ categories = {}, onAddTransaction }) 
                           <tr key={row.id} style={{ borderBottom: "1px solid var(--color-paper-edge)" }}>
                             <td style={{ padding: "4px" }}>
                               <input type="date" value={row.date} onChange={(e) => {
-                                const newRows = [...batchRows];
-                                newRows[index].date = e.target.value;
-                                setBatchRows(newRows);
-                              }} style={{ width: "100%", border: "none", outline: "none", background: "transparent" }} required={!!row.description || !!row.amount} />
+                                const val = e.target.value;
+                                setBatchRows(prev => prev.map((r, i) => i === index ? { ...r, date: val } : r));
+                              }} style={{ width: "100%", border: "none", background: "transparent" }} required={!!row.description || !!row.amount} />
                             </td>
                             <td style={{ padding: "4px" }}>
                               <input type="text" placeholder="Description" value={row.description} onChange={(e) => {
-                                const newRows = [...batchRows];
-                                newRows[index].description = e.target.value;
-                                setBatchRows(newRows);
-                              }} style={{ width: "100%", border: "none", outline: "none", background: "transparent" }} />
+                                const val = e.target.value;
+                                setBatchRows(prev => prev.map((r, i) => i === index ? { ...r, description: val } : r));
+                              }} style={{ width: "100%", border: "none", background: "transparent" }} />
                             </td>
                             <td style={{ padding: "4px" }}>
                               <input type="number" placeholder="0.00" step="0.01" value={row.amount} onChange={(e) => {
-                                const newRows = [...batchRows];
-                                newRows[index].amount = e.target.value;
-                                setBatchRows(newRows);
-                              }} style={{ width: "100%", border: "none", outline: "none", background: "transparent", fontFamily: "var(--font-mono)" }} />
+                                const val = e.target.value;
+                                setBatchRows(prev => prev.map((r, i) => i === index ? { ...r, amount: val } : r));
+                              }} style={{ width: "100%", border: "none", background: "transparent", fontFamily: "var(--font-mono)" }} />
                             </td>
                             <td style={{ padding: "4px" }}>
                               <select value={row.type} onChange={(e) => {
-                                const newRows = [...batchRows];
-                                newRows[index].type = e.target.value;
-                                newRows[index].category = categories[e.target.value]?.[0] || "";
-                                setBatchRows(newRows);
-                              }} style={{ width: "100%", border: "none", outline: "none", background: "transparent" }}>
+                                const nextType = e.target.value;
+                                const nextCat = categories[nextType]?.[0] || "";
+                                setBatchRows(prev => prev.map((r, i) => i === index ? { ...r, type: nextType, category: nextCat } : r));
+                              }} style={{ width: "100%", border: "none", background: "transparent" }}>
                                 <option value="Expense">Expense</option>
                                 <option value="Income">Income</option>
                                 <option value="Bill">Bill</option>
@@ -482,17 +507,16 @@ export default function TransactionModal({ categories = {}, onAddTransaction }) 
                             </td>
                             <td style={{ padding: "4px" }}>
                               <select value={row.category || (categories[row.type]?.[0] || "")} onChange={(e) => {
-                                const newRows = [...batchRows];
-                                newRows[index].category = e.target.value;
-                                setBatchRows(newRows);
-                              }} style={{ width: "100%", border: "none", outline: "none", background: "transparent" }}>
+                                const val = e.target.value;
+                                setBatchRows(prev => prev.map((r, i) => i === index ? { ...r, category: val } : r));
+                              }} style={{ width: "100%", border: "none", background: "transparent" }}>
                                 {categories[row.type]?.map(cat => (
                                   <option key={cat} value={cat}>{cat}</option>
                                 ))}
                               </select>
                             </td>
                             <td style={{ padding: "4px", textAlign: "center" }}>
-                              <button type="button" onClick={() => {
+                              <button type="button" aria-label="Remove row" onClick={() => {
                                 setBatchRows(batchRows.filter((_, i) => i !== index));
                               }} style={{ border: "none", background: "transparent", color: "#e63946", cursor: "pointer", fontSize: "16px", fontWeight: "bold" }}>&times;</button>
                             </td>
@@ -502,7 +526,7 @@ export default function TransactionModal({ categories = {}, onAddTransaction }) 
                     </table>
                   </div>
                   <button type="button" onClick={() => {
-                    setBatchRows([...batchRows, { id: Date.now(), date: new Date().toISOString().split("T")[0], description: "", amount: "", type: "Expense", category: categories["Expense"]?.[0] || "" }]);
+                    setBatchRows(prev => [...prev, createEmptyBatchRow(prev.length + 1)]);
                   }} style={{ marginTop: "8px", border: "1px dashed var(--color-paper-edge)", background: "var(--color-paper-light)", padding: "6px", width: "100%", cursor: "pointer", borderRadius: "4px", color: "var(--color-ink-light)", fontWeight: "bold" }}>
                     + Add Row
                   </button>

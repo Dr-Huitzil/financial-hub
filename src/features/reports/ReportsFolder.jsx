@@ -1,4 +1,5 @@
 import { parseLocalDate } from '../../utils/dateUtils';
+import { calculateDailyRunningBalancePoints } from '../../domain/ledgerMath';
 import { useState, useMemo } from "react";
 import { 
   ResponsiveContainer, 
@@ -9,8 +10,6 @@ import {
   CartesianGrid, 
   Tooltip, 
   Legend, 
-  LineChart, 
-  Line, 
   AreaChart,
   Area,
   PieChart, 
@@ -19,12 +18,7 @@ import {
 } from "recharts";
 import styles from "./ReportsFolder.module.css";
 import { aggregateFinancialData } from "../../data/financialDataSync";
-import { useApp } from "../../context/AppContext.jsx";
-
-const MONTH_NAMES = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December"
-];
+import { useApp } from "../../context/useApp.js";
 
 const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -188,112 +182,10 @@ export default function ReportsFolder({ transactions = [], goals = [], startingB
   ];
 
   // 3. HEARTBEAT — Daily running balance from all transactions, sorted chronologically
-  // Each point is one calendar day that has at least one transaction event
-  // Each point is one calendar day that has at least one transaction event
-  const heartbeatData = (() => {
-    if (yearFilteredTransactions.length === 0) return [];
-
-    // Start balance is the base starting checking balance + roll over prior years
-    let runningBalance = startingBalances?.Checking || 0;
-
-    transactions.forEach((tx) => {
-      if (!tx.date) return;
-      const txYear = parseLocalDate(tx.date).getFullYear();
-      if (txYear >= activeYear) return;
-
-      const amt = parseFloat(tx.amount || 0);
-      if (tx.type === "Transfer") {
-        if (tx.toAccount === "Checking") runningBalance += amt;
-        if (tx.fromAccount === "Checking") runningBalance -= amt;
-      } else {
-        const acct = tx.account || "Checking";
-        if (acct === "Checking") {
-          if (tx.type === "Income") runningBalance += amt;
-          else runningBalance -= amt;
-        }
-      }
-    });
-
-    // Sort all transactions by date ascending
-    const sorted = [...yearFilteredTransactions].sort((a, b) => parseLocalDate(a.date) - parseLocalDate(b.date));
-
-    // Build a map: date-string → checking net delta that day
-    const dayMap = {};
-    sorted.forEach(tx => {
-      const key = tx.date ? tx.date.slice(0, 10) : null;
-      if (!key) return;
-
-      const amt = parseFloat(tx.amount || 0);
-      let delta = 0;
-      if (tx.type === "Transfer") {
-        if (tx.toAccount === "Checking") delta += amt;
-        if (tx.fromAccount === "Checking") delta -= amt;
-      } else {
-        const acct = tx.account || "Checking";
-        if (acct === "Checking") {
-          if (tx.type === "Income") delta += amt;
-          else delta -= amt;
-        }
-      }
-
-      if (delta !== 0) {
-        dayMap[key] = (dayMap[key] || 0) + delta;
-      }
-    });
-
-    // Convert to array of { day, balance } preserving order
-    const days = Object.keys(dayMap).sort();
-    const points = days.map(day => {
-      runningBalance += dayMap[day];
-      return {
-        day: day.slice(5), // "MM-DD"
-        balance: Math.round(runningBalance * 100) / 100,
-      };
-    });
-
-    return points;
-  })();
-
-  // ─── Legacy line data kept for the spider legs line chart (still used below) ───
-  let checkingAcc = startingBalances?.Checking || 0;
-  let savingsAcc = startingBalances?.["Savings Pool"] || 0;
-
-  transactions.forEach((tx) => {
-    if (!tx.date) return;
-    const txYear = parseLocalDate(tx.date).getFullYear();
-    if (txYear >= activeYear) return;
-
-    const amt = parseFloat(tx.amount || 0);
-    if (tx.type === "Transfer") {
-      if (tx.toAccount === "Checking") checkingAcc += amt;
-      if (tx.fromAccount === "Checking") checkingAcc -= amt;
-      if (tx.toAccount === "Savings Pool") savingsAcc += amt;
-      if (tx.fromAccount === "Savings Pool") savingsAcc -= amt;
-    } else {
-      const acct = tx.account || "Checking";
-      if (acct === "Checking") {
-        if (tx.type === "Income") checkingAcc += amt;
-        else checkingAcc -= amt;
-      } else if (acct === "Savings Pool") {
-        if (tx.type === "Income") savingsAcc += amt;
-        else savingsAcc -= amt;
-      }
-    }
-  });
-
-  const lineData = monthlyBudgets.map((m, idx) => {
-    const netFlow = m.income - (m.expenses + m.bills + m.debts);
-    checkingAcc += netFlow;
-    if (m.savings > 0) {
-      savingsAcc += m.savings;
-    }
-    return {
-      month: MONTH_SHORT[idx],
-      "Net Worth": Math.round(checkingAcc + savingsAcc),
-      "Checking Account": Math.round(checkingAcc),
-      "Savings Pool": Math.round(savingsAcc)
-    };
-  });
+  const heartbeatData = useMemo(
+    () => calculateDailyRunningBalancePoints(transactions, startingBalances, activeYear),
+    [transactions, startingBalances, activeYear]
+  );
 
   // Calculate table cumulative totals
   const totalIncome = monthlyBudgets.reduce((sum, m) => sum + m.income, 0);

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import EmploymentProfile from "./EmploymentProfile";
 import PayrollSettings from "./PayrollSettings";
+import { formatLocalISODate } from "../utils/dateUtils";
 
 export default function SetupTab({ 
   categories, 
@@ -126,7 +127,7 @@ export default function SetupTab({
         id: Date.now(),
         name: category,
         amount: currentLimit,
-        dueDate: "",
+        dueDate: formatLocalISODate(new Date()),
         paid: false
       };
       onAddPayment(newBill);

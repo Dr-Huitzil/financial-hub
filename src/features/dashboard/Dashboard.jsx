@@ -1,6 +1,7 @@
 import { parseLocalDate } from '../../utils/dateUtils';
-import React, { useMemo, useState } from "react";
-import { useApp } from "../../context/AppContext.jsx";
+import { calculateAccountBalance, getUnpaidObligations } from '../../domain/ledgerMath';
+import { useMemo, useState } from "react";
+import { useApp } from "../../context/useApp.js";
 import useIncomePredictor from "../../hooks/useIncomePredictor.js";
 import UncategorizedReviewDesk from "./UncategorizedReviewDesk";
 import styles from "./Dashboard.module.css";
@@ -13,13 +14,11 @@ import styles from "./Dashboard.module.css";
  *
  * @param {Array}  transactions     - Raw transaction vouchers
  * @param {Array}  creditCards      - Active credit card assets
- * @param {Array}  goals            - Registered savings milestones
  * @param {Array}  upcomingPayments - Scheduled recurring obligations
  */
 export default function Dashboard({
   transactions = [],
   creditCards = [],
-  goals = [],
   upcomingPayments = [],
   startingBalances = {},
   categories = {},
@@ -64,61 +63,28 @@ export default function Dashboard({
   }, [upcomingPayments, activeYear]);
 
   // ─── LEDGER ACCOUNT BALANCES ────────────────────────────────────────────────
-  const checkingBalance = useMemo(() => {
-    let balance = startingBalances?.Checking || 0; 
-    transactions.forEach((tx) => {
-      if (!tx.date) return;
-      const txYear = parseLocalDate(tx.date).getFullYear();
-      if (txYear > activeYear) return;
+  const checkingBalance = useMemo(
+    () => calculateAccountBalance(transactions, "Checking", startingBalances, activeYear),
+    [transactions, startingBalances, activeYear]
+  );
 
-      const amt = parseFloat(tx.amount || 0);
-      if (tx.type === "Transfer") {
-        if (tx.toAccount === "Checking") balance += amt;
-        if (tx.fromAccount === "Checking") balance -= amt;
-      } else {
-        const acct = tx.account || "Checking";
-        if (acct === "Checking") {
-          if (tx.type === "Income") balance += amt;
-          else balance -= amt;
-        }
-      }
-    });
-    return balance;
-  }, [transactions, startingBalances, activeYear]);
-
-  const cashBalance = useMemo(() => {
-    let balance = startingBalances?.["Physical Cash"] || 0;
-    transactions.forEach((tx) => {
-      if (!tx.date) return;
-      const txYear = parseLocalDate(tx.date).getFullYear();
-      if (txYear > activeYear) return;
-
-      const amt = parseFloat(tx.amount || 0);
-      if (tx.type === "Transfer") {
-        if (tx.toAccount === "Physical Cash") balance += amt;
-        if (tx.fromAccount === "Physical Cash") balance -= amt;
-      } else {
-        const acct = tx.account || "Checking";
-        if (acct === "Physical Cash") {
-          if (tx.type === "Income") balance += amt;
-          else balance -= amt;
-        }
-      }
-    });
-    return balance;
-  }, [transactions, startingBalances, activeYear]);
+  const cashBalance = useMemo(
+    () => calculateAccountBalance(transactions, "Physical Cash", startingBalances, activeYear),
+    [transactions, startingBalances, activeYear]
+  );
 
   const currentBalance = checkingBalance;
 
-  // Upcoming bills = unpaid payments sorted by due-date (next 5 shown)
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  // Unpaid obligations (both overdue and upcoming in activeYear), sorted by due-date
+  const today = useMemo(() => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return d;
+  }, []);
 
-  const upcomingUnpaid = useMemo(() =>
-    yearFilteredUpcoming
-      .filter(p => !p.paid && !p.isIncome && parseLocalDate(p.dueDate) >= today)
-      .sort((a, b) => parseLocalDate(a.dueDate) - parseLocalDate(b.dueDate)),
-    [yearFilteredUpcoming]
+  const upcomingUnpaid = useMemo(
+    () => getUnpaidObligations(yearFilteredUpcoming, activeYear),
+    [yearFilteredUpcoming, activeYear]
   );
 
   const next5Bills = upcomingUnpaid.slice(0, 5);
@@ -146,12 +112,13 @@ export default function Dashboard({
 
   const fmtDate = (iso) => {
     if (!iso) return "—";
-    const d = new Date(iso + "T12:00:00"); // avoid UTC offset shift
+    const d = parseLocalDate(iso);
     return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
   };
 
   const daysUntil = (iso) => {
-    const due = new Date(iso + "T12:00:00");
+    const due = parseLocalDate(iso);
+    due.setHours(0, 0, 0, 0);
     const diff = Math.ceil((due - today) / (1000 * 60 * 60 * 24));
     if (diff === 0) return "Today";
     if (diff === 1) return "Tomorrow";
@@ -508,7 +475,8 @@ export default function Dashboard({
                 </span>
               ) : (
                 next5Bills.map((p, idx) => {
-                  const due = new Date(p.dueDate + "T12:00:00");
+                  const due = parseLocalDate(p.dueDate);
+                  due.setHours(0, 0, 0, 0);
                   const isOverdue = due < today;
                   const isImminent = !isOverdue && Math.ceil((due - today) / 86400000) <= 3;
 

@@ -1,7 +1,6 @@
 import { parseLocalDate } from '../../utils/dateUtils';
-import React from "react";
 import styles from "./MainLayout.module.css";
-import { useApp } from "../../context/AppContext.jsx";
+import { useApp } from "../../context/useApp.js";
 
 /**
  * MainLayout component representing the "Filing Cabinet".
@@ -63,23 +62,25 @@ export default function MainLayout({ activeTab, setActiveTab, transactions = [],
       </div>
 
       {/* Sidebar with sideways paper tabs sticking out to the left */}
-      <div className={styles.cabinetSidebar}>
+      <nav className={styles.cabinetSidebar} aria-label="Primary sections">
         {tabs.map((t) => (
           <button
             key={t.id}
+            type="button"
             className={`${styles.cabinetTab} ${activeTab === t.id ? styles.active : ""}`}
             onClick={() => setActiveTab(t.id)}
+            aria-current={activeTab === t.id ? "page" : undefined}
             title={`View ${t.label}`}
           >
             <span className={styles.cabinetTabText}>{t.label}</span>
           </button>
         ))}
-      </div>
+      </nav>
 
       {/* Main folder interior panel */}
-      <div className={styles.cabinetContent}>
+      <main className={styles.cabinetContent}>
         {children}
-      </div>
+      </main>
     </div>
   );
 }

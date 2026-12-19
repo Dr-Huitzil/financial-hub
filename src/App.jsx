@@ -1,15 +1,12 @@
 import { parseLocalDate } from './utils/dateUtils';
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { collection, onSnapshot, doc, setDoc, addDoc, deleteDoc, updateDoc } from "firebase/firestore";
 import { auth, db } from "./firebase";
 
-import OverviewTab from "./components/OverviewTab";
-import BudgetTab from "./components/BudgetTab";
 import InvestmentsTab from "./components/InvestmentsTab";
 import SavingsPlanner from "./features/planner/SavingsPlanner";
 import ReportsFolder from "./features/reports/ReportsFolder";
-import TransactionTab from "./components/TransactionTab";
 import SetupTab from "./components/SetupTab";
 import Login from "./components/Login";
 
@@ -19,7 +16,7 @@ import BudgetFolder from "./features/budget/BudgetFolder";
 import TransactionModal from "./components/TransactionModal";
 import UserProfile from "./components/UserProfile";
 import SettingsModal from "./components/SettingsModal";
-import { useApp } from "./context/AppContext.jsx";
+import { useApp } from "./context/useApp.js";
 
 import { initialUpcomingPayments, savingsGoals as initialGoals } from "./data/financialData";
 import { generateDemoTransactions } from "./data/demoDataGenerator";
@@ -83,10 +80,16 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
 
   // Global Error/Toast State
-  const [toast, setToast] = useState({ visible: false, message: "", type: "error" });
-  const showToast = (message, type = "error") => {
-    setToast({ visible: true, message, type });
-    setTimeout(() => setToast(prev => ({ ...prev, visible: false })), 5000);
+  const [toast, setToast] = useState({ visible: false, message: "", type: "error", onUndo: null });
+  const toastTimerRef = useRef(null);
+  const showToast = (message, type = "error", onUndo = null) => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    setToast({ visible: true, message, type, onUndo });
+    toastTimerRef.current = setTimeout(() => {
+      setToast(prev => ({ ...prev, visible: false, onUndo: null }));
+    }, onUndo ? 6000 : 5000);
   };
 
   // Auth State Listener
@@ -211,7 +214,7 @@ export default function App() {
     setCreditCards(DEFAULT_CREDIT_CARDS);
     setBudgetLimits(DEFAULT_BUDGET_LIMITS);
     setStartingBalances(DEFAULT_STARTING_BALANCES);
-    setActiveTab("overview");
+    setActiveTab("dashboard");
   };
 
   // Sign out / Exit Demo mode
@@ -228,7 +231,7 @@ export default function App() {
       } else {
         await signOut(auth);
       }
-      setActiveTab("overview");
+      setActiveTab("dashboard");
     } catch (err) {
       console.error("Logout Error:", err);
       showToast("Failed to securely log out.", "error");
@@ -257,13 +260,21 @@ export default function App() {
     }
   };
 
-  // 2. Void / Delete a transaction voucher
+  // 2. Void / Delete a transaction voucher (with Undo toast)
   const handleDeleteTransaction = async (id) => {
+    const deletedTx = transactions.find((tx) => tx.id === id);
     try {
       if (isDemoMode) {
-        setTransactions(transactions.filter((tx) => tx.id !== id));
+        setTransactions(prev => prev.filter((tx) => tx.id !== id));
       } else if (user) {
         await deleteDoc(doc(db, "users", user.uid, "transactions", id));
+      }
+      if (deletedTx) {
+        const restPayload = { ...deletedTx };
+        delete restPayload.id;
+        showToast("Transaction voucher voided.", "notice", async () => {
+          await handleAddTransaction(restPayload);
+        });
       }
     } catch (err) {
       console.error("handleDeleteTransaction Error:", err);
@@ -283,49 +294,6 @@ export default function App() {
       console.error("handleUpdateTransaction Error:", err);
       showToast("Failed to update transaction record.", "error");
       throw err;
-    }
-  };
-
-  // 3. Toggle upcoming obligation paid status
-  const handleTogglePayment = async (id) => {
-    try {
-      const payment = upcomingPayments.find((p) => p.id === id);
-      if (!payment) return;
-
-      if (isDemoMode) {
-        setUpcomingPayments(
-          upcomingPayments.map((p) =>
-            p.id === id ? { ...p, paid: !p.paid } : p
-          )
-        );
-      } else if (user) {
-        await setDoc(
-          doc(db, "users", user.uid, "upcomingPayments", String(id)),
-          { paid: !payment.paid },
-          { merge: true }
-        );
-      }
-    } catch (err) {
-      console.error("handleTogglePayment Error:", err);
-      showToast("Failed to toggle payment status.", "error");
-    }
-  };
-
-  // 4. Update Milestone savings slider
-  const handleUpdateGoalSlider = async (id, currentVal) => {
-    try {
-      if (isDemoMode) {
-        setGoals(goals.map((g) => (g.id === id ? { ...g, current: parseFloat(currentVal) } : g)));
-      } else if (user) {
-        await setDoc(
-          doc(db, "users", user.uid, "savingsGoals", String(id)),
-          { current: parseFloat(currentVal) },
-          { merge: true }
-        );
-      }
-    } catch (err) {
-      console.error("handleUpdateGoalSlider Error:", err);
-      showToast("Failed to update savings milestone.", "error");
     }
   };
 
@@ -477,7 +445,10 @@ export default function App() {
   };
 
   // Compute live cumulative aggregations from raw transaction flow
-  const aggregatedData = aggregateFinancialData(transactions, goals, startingBalances, activeYear);
+  const aggregatedData = useMemo(
+    () => aggregateFinancialData(transactions, goals, startingBalances, activeYear),
+    [transactions, goals, startingBalances, activeYear]
+  );
 
   const renderActiveTab = () => {
     switch (activeTab) {
@@ -486,7 +457,6 @@ export default function App() {
           <Dashboard 
             transactions={transactions}
             creditCards={creditCards}
-            goals={goals}
             upcomingPayments={upcomingPayments}
             startingBalances={startingBalances}
             categories={categories}
@@ -499,7 +469,6 @@ export default function App() {
             transactions={transactions}
             budgetLimits={budgetLimits}
             categories={categories}
-            onAddTransaction={handleAddTransaction}
             onDeleteTransaction={handleDeleteTransaction}
             onUpdateTransaction={handleUpdateTransaction}
           />
@@ -568,7 +537,6 @@ export default function App() {
           <Dashboard 
             transactions={transactions}
             creditCards={creditCards}
-            goals={goals}
             upcomingPayments={upcomingPayments}
             startingBalances={startingBalances}
             categories={categories}
@@ -651,29 +619,60 @@ export default function App() {
 
       {/* Global Toast Notification */}
       {toast.visible && (
-        <div style={{
-          position: "fixed",
-          bottom: "24px",
-          right: "24px",
-          backgroundColor: toast.type === "error" ? "var(--color-paper-light)" : "var(--color-paper-light)",
-          border: `2.5px dashed ${toast.type === "error" ? "var(--color-stamp-red)" : "var(--color-stamp-green)"}`,
-          padding: "16px 20px",
-          borderRadius: "8px",
-          boxShadow: "0 10px 25px rgba(0,0,0,0.3)",
-          display: "flex",
-          alignItems: "center",
-          gap: "14px",
-          zIndex: 9999,
-          animation: "scaleInModal 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.15)"
-        }}>
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            position: "fixed",
+            bottom: "24px",
+            right: "24px",
+            backgroundColor: "var(--color-paper-light)",
+            border: `2.5px dashed ${toast.type === "error" ? "var(--color-stamp-red)" : "var(--color-stamp-green)"}`,
+            padding: "14px 18px",
+            borderRadius: "8px",
+            boxShadow: "0 10px 25px rgba(0,0,0,0.3)",
+            display: "flex",
+            alignItems: "center",
+            gap: "12px",
+            zIndex: 9999,
+            maxWidth: "calc(100vw - 32px)",
+            animation: "scaleInModal 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.15)"
+          }}
+        >
           <span className={`stamp stamp-${toast.type === "error" ? "red" : "green"}`} style={{ fontSize: "11px", padding: "4px 8px", transform: "rotate(-3deg)" }}>
             {toast.type === "error" ? "ERROR" : "NOTICE"}
           </span>
           <span style={{ fontFamily: "var(--font-sans)", fontSize: "14px", fontWeight: "700", color: "var(--color-ink-dark)" }}>
             {toast.message}
           </span>
-          <button 
-            onClick={() => setToast(prev => ({ ...prev, visible: false }))} 
+          {toast.onUndo && (
+            <button
+              type="button"
+              onClick={async () => {
+                const undoFn = toast.onUndo;
+                setToast(prev => ({ ...prev, visible: false, onUndo: null }));
+                await undoFn();
+              }}
+              style={{
+                padding: "5px 10px",
+                fontFamily: "var(--font-accent)",
+                fontSize: "11px",
+                fontWeight: "bold",
+                textTransform: "uppercase",
+                backgroundColor: "var(--color-ink-blue)",
+                color: "var(--color-paper-light)",
+                border: "none",
+                borderRadius: "4px",
+                cursor: "pointer"
+              }}
+            >
+              Undo
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => setToast(prev => ({ ...prev, visible: false, onUndo: null }))}
             style={{ background: "none", border: "none", cursor: "pointer", fontSize: "20px", color: "rgba(32,30,28,0.5)", display: "flex" }}
             onMouseOver={(e) => e.currentTarget.style.color = "var(--color-ink-dark)"}
             onMouseOut={(e) => e.currentTarget.style.color = "rgba(32,30,28,0.5)"}

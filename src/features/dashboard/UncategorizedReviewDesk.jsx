@@ -1,5 +1,5 @@
 import { parseLocalDate } from '../../utils/dateUtils';
-import React, { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo } from "react";
 
 /**
  * UncategorizedReviewDesk Component — A beautiful skeuomorphic audit workbook
@@ -15,10 +15,8 @@ export default function UncategorizedReviewDesk({
 }) {
   const [activeIndex, setActiveIndex] = useState(0);
 
-  // Form states for the current active uncategorized transaction
-  const [editDesc, setEditDesc] = useState("");
-  const [editType, setEditType] = useState("Expense");
-  const [editCategory, setEditCategory] = useState("");
+  // Per-transaction draft state (avoids setState-in-effect when activeTx changes)
+  const [draft, setDraft] = useState(null);
   const [transitioning, setTransitioning] = useState(false);
   const [stampStatus, setStampStatus] = useState(null); // 'approved', 'skipped' or null
   const [localError, setLocalError] = useState(""); // Add localized error state
@@ -30,26 +28,40 @@ export default function UncategorizedReviewDesk({
       .sort((a, b) => parseLocalDate(b.date) - parseLocalDate(a.date));
   }, [transactions]);
 
-  const activeTx = uncategorizedList[activeIndex];
+  const safeIndex = uncategorizedList.length > 0
+    ? Math.min(activeIndex, uncategorizedList.length - 1)
+    : 0;
+  const activeTx = uncategorizedList[safeIndex];
 
-  // Initialize form state when the active transaction changes
-  useEffect(() => {
-    if (activeTx) {
-      setEditDesc(activeTx.description || activeTx.name || "");
-      setEditType(activeTx.type || "Expense");
-      
-      // Select the first category in this class if available
-      const typeCats = categories[activeTx.type || "Expense"] || [];
-      setEditCategory(typeCats.includes(activeTx.category) ? activeTx.category : (typeCats[0] || ""));
-    }
-  }, [activeTx, categories]);
+  const defaultType = activeTx?.type || "Expense";
+  const defaultTypeCats = categories[defaultType] || [];
+  const defaultCategory = defaultTypeCats.includes(activeTx?.category)
+    ? activeTx.category
+    : (defaultTypeCats[0] || "");
 
-  // Adjust activeIndex if the list shrinks
+  const isCurrentDraft = !!(draft && activeTx && draft.txId === activeTx.id);
+  const editDesc = isCurrentDraft ? draft.desc : (activeTx?.description || activeTx?.name || "");
+  const editType = isCurrentDraft ? draft.type : defaultType;
+  const editCategory = isCurrentDraft ? draft.category : defaultCategory;
+
+  const setEditDesc = (desc) => {
+    if (!activeTx) return;
+    setDraft({ txId: activeTx.id, desc, type: editType, category: editCategory });
+  };
+
+  const setEditCategory = (category) => {
+    if (!activeTx) return;
+    setDraft({ txId: activeTx.id, desc: editDesc, type: editType, category });
+  };
+
   useEffect(() => {
-    if (activeIndex >= uncategorizedList.length && uncategorizedList.length > 0) {
-      setActiveIndex(uncategorizedList.length - 1);
-    }
-  }, [uncategorizedList, activeIndex]);
+    if (!isOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape" && onClose) onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -101,9 +113,10 @@ export default function UncategorizedReviewDesk({
       setTimeout(() => {
         setTransitioning(false);
         setStampStatus(null);
+        setDraft(null);
 
         // Advance queue or reset
-        if (activeIndex >= uncategorizedList.length - 1) {
+        if (safeIndex >= uncategorizedList.length - 1) {
           setActiveIndex(0);
         }
       }, 450);
@@ -125,8 +138,8 @@ export default function UncategorizedReviewDesk({
     setTimeout(() => {
       setTransitioning(false);
       setStampStatus(null);
-      if (activeIndex < uncategorizedList.length - 1) {
-        setActiveIndex(activeIndex + 1);
+      if (safeIndex < uncategorizedList.length - 1) {
+        setActiveIndex(safeIndex + 1);
       } else {
         setActiveIndex(0);
       }
@@ -134,13 +147,14 @@ export default function UncategorizedReviewDesk({
   };
 
   const handleTypeChange = (newType) => {
-    setEditType(newType);
+    if (!activeTx) return;
     const available = categories[newType] || [];
-    if (available.length > 0) {
-      setEditCategory(available[0]);
-    } else {
-      setEditCategory("");
-    }
+    setDraft({
+      txId: activeTx.id,
+      desc: editDesc,
+      type: newType,
+      category: available.length > 0 ? available[0] : "",
+    });
   };
 
   const totalAmountPending = uncategorizedList.reduce((sum, tx) => sum + parseFloat(tx.amount || 0), 0);
@@ -165,6 +179,9 @@ export default function UncategorizedReviewDesk({
     >
       {/* Wooden Desk container simulation */}
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Uncategorized Purchases Audit Desk"
         style={{
           width: "100%",
           maxWidth: "1150px",
@@ -398,7 +415,7 @@ export default function UncategorizedReviewDesk({
                 }}
               >
                 {uncategorizedList.map((tx, idx) => {
-                  const isActive = idx === activeIndex;
+                  const isActive = idx === safeIndex;
                   const isIncome = tx.type === "Income";
 
                   return (
@@ -804,7 +821,7 @@ export default function UncategorizedReviewDesk({
                   >
                     {/* Progress details */}
                     <span style={{ fontSize: "11px", fontFamily: "var(--font-ledger)", color: "rgba(32,30,28,0.5)" }}>
-                      EDITING RECORD <strong>{activeIndex + 1}</strong> OF <strong>{uncategorizedList.length}</strong> IN UNCLASSIFIED PURCHASES
+                      EDITING RECORD <strong>{safeIndex + 1}</strong> OF <strong>{uncategorizedList.length}</strong> IN UNCLASSIFIED PURCHASES
                     </span>
 
                     {/* Large stamp approved post button */}

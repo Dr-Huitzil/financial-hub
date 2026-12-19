@@ -1,7 +1,5 @@
-import React, { createContext, useState, useContext, useEffect } from "react";
-
-// Create the global application context
-const AppContext = createContext();
+import { useState } from "react";
+import { AppContext } from "./useApp.js";
 
 /**
  * AppProvider component to wrap the React application and expose global state.
@@ -112,12 +110,8 @@ export function AppProvider({ children }) {
     parseFloat(employmentData.amount) <= 0 || 
     (employmentData.incomeType === "Salary" && totalWeeklyHours <= 0);
 
-  // Auto-revert toggle if data becomes incomplete
-  useEffect(() => {
-    if (isEmploymentIncomplete && timeCostMode) {
-      updateTimeCostMode(false);
-    }
-  }, [isEmploymentIncomplete, timeCostMode]);
+  // Derived effective toggle: disables life-energy display until employment profile is complete
+  const effectiveTimeCostMode = timeCostMode && !isEmploymentIncomplete;
 
   // isReadOnly evaluates to true if lockPastYears is active and activeYear is in the past
   const isReadOnly = lockPastYears && activeYear < new Date().getFullYear();
@@ -126,7 +120,7 @@ export function AppProvider({ children }) {
   const formatValue = (amount) => {
     const num = parseFloat(amount) || 0;
     
-    if (!timeCostMode) {
+    if (!effectiveTimeCostMode) {
       return `$${num.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     }
 
@@ -159,7 +153,7 @@ export function AppProvider({ children }) {
         isReadOnly,
         employmentData,
         setEmploymentData: updateEmploymentData,
-        timeCostMode,
+        timeCostMode: effectiveTimeCostMode,
         setTimeCostMode: updateTimeCostMode,
         isEmploymentIncomplete,
         formatValue,
@@ -171,15 +165,4 @@ export function AppProvider({ children }) {
     </AppContext.Provider>
   );
 
-}
-
-/**
- * Custom React hook for consuming the AppContext.
- */
-export function useApp() {
-  const context = useContext(AppContext);
-  if (!context) {
-    throw new Error("useApp must be used within an AppProvider");
-  }
-  return context;
 }

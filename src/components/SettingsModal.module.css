@@ -16,7 +16,7 @@
 
 /* Center card - Aged punch card or cardboard folder sheet */
 .settingsCard {
-  width: 390px;
+  width: min(390px, calc(100vw - 24px));
   background-color: var(--color-paper-light);
   background-image: radial-gradient(var(--color-paper-grid) 1px, transparent 1px);
   background-size: 16px 16px;

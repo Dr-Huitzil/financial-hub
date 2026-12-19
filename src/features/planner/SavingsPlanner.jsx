@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { calculateGoalContribution } from '../../domain/goalMath';
 import styles from './SavingsPlanner.module.css';
 
 const generateGoalId = () => String(Date.now());
@@ -51,48 +52,12 @@ function EnvelopeCard({ goal, onUpdateGoal, onDeleteGoal }) {
     setIsFlipped(false);
   };
 
-  // Math Contribution Projections Calculation based on selected frequency
-  const calculateContribution = () => {
-    if (!editDate || !editTarget) return null;
-    
-    const targetDate = new Date(editDate);
-    const today = new Date();
-    
-    // Normalize times to midnight for accurate day calculations
-    today.setHours(0, 0, 0, 0);
-    targetDate.setHours(0, 0, 0, 0);
-    
-    const needed = Math.max(0, parseFloat(editTarget) - goal.current);
-    
-    if (frequency === 'daily') {
-      const timeDiff = targetDate.getTime() - today.getTime();
-      const daysDiff = Math.ceil(timeDiff / (1000 * 3600 * 24));
-      const daysRemaining = Math.max(1, daysDiff);
-      return needed / daysRemaining;
-    }
-    
-    if (frequency === 'weekly') {
-      const timeDiff = targetDate.getTime() - today.getTime();
-      const daysDiff = Math.ceil(timeDiff / (1000 * 3600 * 24));
-      const weeksRemaining = Math.max(1, Math.ceil(daysDiff / 7));
-      return needed / weeksRemaining;
-    }
-    
-    if (frequency === 'biweekly') {
-      const timeDiff = targetDate.getTime() - today.getTime();
-      const daysDiff = Math.ceil(timeDiff / (1000 * 3600 * 24));
-      const biweeksRemaining = Math.max(1, Math.ceil(daysDiff / 14));
-      return needed / biweeksRemaining;
-    }
-    
-    // Default: Monthly
-    const yearDiff = targetDate.getFullYear() - today.getFullYear();
-    const monthDiff = targetDate.getMonth() - today.getMonth();
-    const totalMonths = yearDiff * 12 + monthDiff;
-    
-    const monthsRemaining = Math.max(1, totalMonths);
-    return needed / monthsRemaining;
-  };
+  const contributionNeeded = calculateGoalContribution({
+    target: editTarget,
+    current: goal.current,
+    targetDate: editDate,
+    frequency,
+  });
 
   const getFrequencyLabel = () => {
     switch (frequency) {
@@ -103,9 +68,10 @@ function EnvelopeCard({ goal, onUpdateGoal, onDeleteGoal }) {
     }
   };
 
-  const contributionNeeded = calculateContribution();
   const freqDetails = getFrequencyLabel();
-  const percentCompleted = Math.min(100, Math.round((goal.current / goal.target) * 100));
+  const percentCompleted = goal.target > 0
+    ? Math.min(100, Math.round((goal.current / goal.target) * 100))
+    : 0;
 
   return (
     <div className={styles.cardContainer}>

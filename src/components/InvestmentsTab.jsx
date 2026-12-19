@@ -37,12 +37,17 @@ export default function InvestmentsTab({ investmentGrowthData }) {
   }));
 
   const balances = displayData.map(d => d.projectedBalance);
-  const maxBal = Math.max(...balances) * 1.05;
-  const minBal = Math.min(...balances) * 0.95;
+  const rawMax = balances.length > 0 ? Math.max(...balances) : 0;
+  const rawMin = balances.length > 0 ? Math.min(...balances) : 0;
+  const maxBal = rawMax === 0 && rawMin === 0 ? 100 : rawMax * 1.05;
+  const minBal = rawMax === 0 && rawMin === 0 ? 0 : rawMin * 0.95;
+  const balRange = maxBal - minBal || 1;
 
   const points = displayData.map((d, index) => {
-    const x = paddingX + (index / (displayData.length - 1)) * (svgWidth - paddingX * 2);
-    const y = svgHeight - paddingY - ((d.projectedBalance - minBal) / (maxBal - minBal)) * (svgHeight - paddingY * 2);
+    const x = displayData.length > 1
+      ? paddingX + (index / (displayData.length - 1)) * (svgWidth - paddingX * 2)
+      : paddingX;
+    const y = svgHeight - paddingY - ((d.projectedBalance - minBal) / balRange) * (svgHeight - paddingY * 2);
     return { x, y, month: d.month, val: d.projectedBalance };
   });
 

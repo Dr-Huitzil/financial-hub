@@ -93,7 +93,7 @@
   .cabinetContainer {
     flex-direction: column;
     min-height: auto;
-    padding-bottom: 80px;
+    padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px));
   }
 
   .cabinetSidebar {
@@ -102,11 +102,11 @@
     left: 0;
     right: 0;
     width: 100%;
-    height: 65px;
+    height: calc(65px + env(safe-area-inset-bottom, 0px));
     flex-direction: row;
     justify-content: space-around;
     align-items: center;
-    padding: 0 6px;
+    padding: 0 6px env(safe-area-inset-bottom, 0px) 6px;
     background-color: var(--color-manila-dark);
     border-top: 2px solid var(--color-paper-edge);
     box-shadow: 0 -3px 10px rgba(0, 0, 0, 0.12);
