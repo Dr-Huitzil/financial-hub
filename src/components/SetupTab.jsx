@@ -1,6 +1,7 @@
 import { useState } from "react";
 import EmploymentProfile from "./EmploymentProfile";
 import PayrollSettings from "./PayrollSettings";
+import DataBackupTab from "./DataBackupTab";
 import { formatLocalISODate } from "../utils/dateUtils";
 
 export default function SetupTab({ 
@@ -15,8 +16,14 @@ export default function SetupTab({
   budgetLimits = {},
   onUpdateBudgetLimits,
   transactions = [],
+  goals = [],
+  isDemoMode = false,
   startingBalances = { Checking: 0, "Savings Pool": 0, "Physical Cash": 0 },
-  onUpdateStartingBalances
+  onUpdateStartingBalances,
+  categoryRules = [],
+  onUpdateCategoryRules,
+  onBatchAddTransactions,
+  onBatchUpdateTransactions
 }) {
   // Sub-tab navigation
   const [setupSubTab, setSetupSubTab] = useState("categories");
@@ -182,6 +189,13 @@ export default function SetupTab({
           style={{ minWidth: "150px" }}
         >
           Payroll Streams
+        </button>
+        <button
+          className={`budget-month-tab ${setupSubTab === "backup" ? "active" : ""}`}
+          onClick={() => setSetupSubTab("backup")}
+          style={{ minWidth: "150px" }}
+        >
+          Data & Backup
         </button>
 
       </div>
@@ -658,6 +672,26 @@ export default function SetupTab({
         {/* SUB-TAB 4: Payroll Setup Registry */}
         {setupSubTab === "payroll" && (
           <PayrollSettings transactions={transactions} />
+        )}
+
+        {/* SUB-TAB 5: Data Backup & Export */}
+        {setupSubTab === "backup" && (
+          <DataBackupTab
+            transactions={transactions}
+            goals={goals}
+            upcomingPayments={upcomingPayments}
+            categories={categories}
+            creditCards={creditCards}
+            budgetLimits={budgetLimits}
+            startingBalances={startingBalances}
+            isDemoMode={isDemoMode}
+            categoryRules={categoryRules}
+            onUpdateCategoryRules={onUpdateCategoryRules}
+            onUpdateCategories={onUpdateCategories}
+            onUpdateStartingBalances={onUpdateStartingBalances}
+            onBatchAddTransactions={onBatchAddTransactions}
+            onBatchUpdateTransactions={onBatchUpdateTransactions}
+          />
         )}
 
       </div>

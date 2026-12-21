@@ -23,6 +23,7 @@ export default function Dashboard({
   startingBalances = {},
   categories = {},
   onUpdateTransaction,
+  onSaveRuleAndApply,
 }) {
   const { activeYear, formatValue } = useApp();
   const { getIncomeForMonth, getPaydayDetailsForMonth, checkIsBonusMonth } = useIncomePredictor();
@@ -1302,6 +1303,7 @@ export default function Dashboard({
         transactions={transactions}
         categories={categories}
         onUpdateTransaction={onUpdateTransaction}
+        onSaveRuleAndApply={onSaveRuleAndApply}
       />
     </div>
   );

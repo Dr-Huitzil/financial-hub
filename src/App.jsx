@@ -2,7 +2,7 @@ import { parseLocalDate } from './utils/dateUtils';
 import { useState, useEffect, useMemo, useRef } from "react";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { collection, onSnapshot, doc, setDoc, addDoc, deleteDoc, updateDoc } from "firebase/firestore";
-import { auth, db } from "./firebase";
+import { auth, db, isFirebaseConfigured } from "./firebase";
 
 import InvestmentsTab from "./components/InvestmentsTab";
 import SavingsPlanner from "./features/planner/SavingsPlanner";
@@ -77,7 +77,8 @@ export default function App() {
   const [creditCards, setCreditCards] = useState(DEFAULT_CREDIT_CARDS);
   const [budgetLimits, setBudgetLimits] = useState(DEFAULT_BUDGET_LIMITS);
   const [startingBalances, setStartingBalances] = useState(DEFAULT_STARTING_BALANCES);
-  const [authLoading, setAuthLoading] = useState(true);
+  const [categoryRules, setCategoryRules] = useState([]);
+  const [authLoading, setAuthLoading] = useState(Boolean(auth));
 
   // Global Error/Toast State
   const [toast, setToast] = useState({ visible: false, message: "", type: "error", onUndo: null });
@@ -94,6 +95,7 @@ export default function App() {
 
   // Auth State Listener
   useEffect(() => {
+    if (!auth) return undefined;
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       if (currentUser) {
         setUser(currentUser);
@@ -114,7 +116,7 @@ export default function App() {
 
   // Firestore Dynamic Database Sync
   useEffect(() => {
-    if (!user) return;
+    if (!user || !db) return;
 
     // 1. Sync Transactions
     const txRef = collection(db, "users", user.uid, "transactions");
@@ -172,6 +174,9 @@ export default function App() {
         if (data.startingBalances) {
           setStartingBalances(data.startingBalances);
         }
+        if (Array.isArray(data.categoryRules)) {
+          setCategoryRules(data.categoryRules);
+        }
       } else {
         // Seed default categories in Firestore
         setDoc(settingsRef, { 
@@ -228,7 +233,7 @@ export default function App() {
         setCreditCards(DEFAULT_CREDIT_CARDS);
         setBudgetLimits(DEFAULT_BUDGET_LIMITS);
         setStartingBalances(DEFAULT_STARTING_BALANCES);
-      } else {
+      } else if (auth) {
         await signOut(auth);
       }
       setActiveTab("dashboard");
@@ -384,6 +389,58 @@ export default function App() {
     }
   };
 
+  // 15. Update custom category auto-rules
+  const handleUpdateCategoryRules = async (newRules) => {
+    try {
+      setCategoryRules(newRules);
+      if (isDemoMode) {
+        // Keep in local guest state
+      } else if (user) {
+        await setDoc(doc(db, "users", user.uid, "settings", "comptroller"), { categoryRules: newRules }, { merge: true });
+      }
+    } catch (err) {
+      console.error("handleUpdateCategoryRules Error:", err);
+      showToast("Failed to save categorization rules.", "error");
+      throw err;
+    }
+  };
+
+  // 16. Batch update existing transactions (conflict fixes / rule sweeps)
+  const handleBatchUpdateTransactions = async (updates = []) => {
+    if (!Array.isArray(updates) || updates.length === 0) return;
+    try {
+      if (isDemoMode) {
+        const patchMap = new Map(updates.map((u) => [u.id, u.patch]));
+        setTransactions((prev) =>
+          prev.map((tx) => (patchMap.has(tx.id) ? { ...tx, ...patchMap.get(tx.id) } : tx))
+        );
+      } else if (user) {
+        for (const u of updates) {
+          await updateDoc(doc(db, "users", user.uid, "transactions", u.id), u.patch);
+        }
+      }
+    } catch (err) {
+      console.error("handleBatchUpdateTransactions Error:", err);
+      showToast("Failed to apply batch transaction updates.", "error");
+      throw err;
+    }
+  };
+
+  // 17. Save rule and immediately apply to matching uncategorized transactions
+  const handleSaveRuleAndApply = async (rule, targetIds = [], patch = {}) => {
+    await handleUpdateCategoryRules([rule, ...categoryRules]);
+    const updates = targetIds.map((id, idx) => ({
+      id,
+      patch: idx === 0
+        ? { ...patch, type: rule.type, category: rule.category }
+        : { type: rule.type, category: rule.category, ...(patch.fromAccount ? { fromAccount: patch.fromAccount } : {}), ...(patch.toAccount ? { toAccount: patch.toAccount } : {}) }
+    }));
+    if (updates.length > 0) {
+      await handleBatchUpdateTransactions(updates);
+      showToast(`Saved rule "${rule.label}" and updated ${updates.length} transaction(s).`, "notice");
+    }
+  };
+
   // 14. Update starting balances
   const handleUpdateStartingBalances = async (newBalances) => {
     try {
@@ -461,6 +518,7 @@ export default function App() {
             startingBalances={startingBalances}
             categories={categories}
             onUpdateTransaction={handleUpdateTransaction}
+            onSaveRuleAndApply={handleSaveRuleAndApply}
           />
         );
       case "budget":
@@ -528,8 +586,14 @@ export default function App() {
             budgetLimits={budgetLimits}
             onUpdateBudgetLimits={handleUpdateBudgetLimits}
             transactions={transactions}
+            goals={goals}
+            isDemoMode={isDemoMode}
             startingBalances={startingBalances}
             onUpdateStartingBalances={handleUpdateStartingBalances}
+            categoryRules={categoryRules}
+            onUpdateCategoryRules={handleUpdateCategoryRules}
+            onBatchAddTransactions={handleAddTransaction}
+            onBatchUpdateTransactions={handleBatchUpdateTransactions}
           />
         );
       default:
@@ -541,6 +605,7 @@ export default function App() {
             startingBalances={startingBalances}
             categories={categories}
             onUpdateTransaction={handleUpdateTransaction}
+            onSaveRuleAndApply={handleSaveRuleAndApply}
           />
         );
     }
@@ -556,7 +621,7 @@ export default function App() {
 
   // Auth gate
   if (!user && !isDemoMode) {
-    return <Login onDemoMode={handleEnterDemoMode} />;
+    return <Login onDemoMode={handleEnterDemoMode} firebaseConfigured={isFirebaseConfigured} />;
   }
 
   return (

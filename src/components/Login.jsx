@@ -2,7 +2,7 @@ import { useState } from "react";
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from "firebase/auth";
 import { auth } from "../firebase";
 
-export default function Login({ onDemoMode }) {
+export default function Login({ onDemoMode, firebaseConfigured = true }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isRegistering, setIsRegistering] = useState(false);
@@ -12,6 +12,10 @@ export default function Login({ onDemoMode }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
+    if (!auth || !firebaseConfigured) {
+      setError("FIREBASE NOT CONFIGURED: COPY .ENV.EXAMPLE TO .ENV OR USE DEMO ACCESS");
+      return;
+    }
     setLoading(true);
     try {
       if (isRegistering) {
@@ -96,6 +100,25 @@ export default function Login({ onDemoMode }) {
             COVE FINANCIAL HUB
           </p>
         </div>
+
+        {!firebaseConfigured && (
+          <div
+            role="alert"
+            style={{
+              marginBottom: "18px",
+              padding: "10px 12px",
+              backgroundColor: "rgba(180, 120, 20, 0.1)",
+              border: "1.5px dashed rgba(140, 90, 10, 0.7)",
+              borderRadius: "4px",
+              fontFamily: "var(--font-ledger)",
+              fontSize: "10.5px",
+              color: "var(--color-ink-dark)",
+              lineHeight: "1.4"
+            }}
+          >
+            <strong>FIREBASE CONFIG MISSING:</strong> Copy <code>.env.example</code> to <code>.env</code> and add your Firebase credentials to sign in, or continue below with Demo Access.
+          </div>
+        )}
 
         {/* Auth Toggle Vouchers */}
         <div style={{ display: "flex", gap: "8px", marginBottom: "24px" }}>

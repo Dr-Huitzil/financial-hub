@@ -1,5 +1,6 @@
 import { parseLocalDate } from '../../utils/dateUtils';
 import { useState, useEffect, useMemo } from "react";
+import { buildRuleFromTransaction, findMatchingUncategorized, getReviewReason } from "../../domain/categorizationEngine.js";
 
 /**
  * UncategorizedReviewDesk Component — A beautiful skeuomorphic audit workbook
@@ -12,6 +13,7 @@ export default function UncategorizedReviewDesk({
   transactions = [],
   categories = {},
   onUpdateTransaction,
+  onSaveRuleAndApply,
 }) {
   const [activeIndex, setActiveIndex] = useState(0);
 
@@ -20,6 +22,9 @@ export default function UncategorizedReviewDesk({
   const [transitioning, setTransitioning] = useState(false);
   const [stampStatus, setStampStatus] = useState(null); // 'approved', 'skipped' or null
   const [localError, setLocalError] = useState(""); // Add localized error state
+  const [saveRule, setSaveRule] = useState(false);
+  const [fromAccount, setFromAccount] = useState("Checking");
+  const [toAccount, setToAccount] = useState("Physical Cash");
 
   // Filter list of uncategorized transactions
   const uncategorizedList = useMemo(() => {
@@ -77,13 +82,19 @@ export default function UncategorizedReviewDesk({
     return `${month}/${day}/${year.slice(2)}`;
   };
 
-  // Common quick categories configuration for rapid single-click mapping
-  const QUICK_CATEGORIES = {
-    Expense: ["Groceries", "Restaurant", "Fast Food", "Fuel", "Hobbies", "Personal Care", "Home", "Entertainment"],
-    Bill: ["Electricity", "Rent", "WiFi", "Google One", "YouTube Premium"],
-    Debt: ["Discover It", "Freedom Chase", "Amazon Chase", "Sapphire Chase"],
-    Income: ["Paycheck 1", "Paycheck 2", "Side hustle", "Interest", "Cash"]
-  };
+  // Dynamic quick-stamp categories directly from live Firestore categories
+  const dynamicQuickCategories =
+    editType === "Transfer"
+      ? ["Transfer", "Reimbursed / Net-Zero"]
+      : (categories[editType] || []).slice(0, 8);
+
+  const reviewHint = activeTx ? getReviewReason(activeTx) : null;
+  const candidateRule = activeTx
+    ? buildRuleFromTransaction(activeTx, { type: editType, category: editCategory || "Uncategorized" })
+    : null;
+  const matchingCount = candidateRule
+    ? findMatchingUncategorized(uncategorizedList, candidateRule, activeTx?.id).length
+    : 0;
 
   const handleCategorize = async (catName, customType = null) => {
     if (!activeTx || transitioning) return;
@@ -101,12 +112,19 @@ export default function UncategorizedReviewDesk({
     setStampStatus("approved");
 
     try {
-      if (onUpdateTransaction) {
-        await onUpdateTransaction(activeTx.id, {
-          description: editDesc.trim(),
-          type: finalType,
-          category: finalCategory,
-        });
+      const updatePayload = {
+        description: editDesc.trim(),
+        type: finalType,
+        category: finalCategory,
+        ...(finalType === "Transfer" ? { fromAccount, toAccount } : {}),
+      };
+
+      if (saveRule && onSaveRuleAndApply && activeTx) {
+        const rule = buildRuleFromTransaction(activeTx, { type: finalType, category: finalCategory });
+        const others = findMatchingUncategorized(uncategorizedList, rule, activeTx.id);
+        await onSaveRuleAndApply(rule, [activeTx.id, ...others.map((o) => o.id)], updatePayload);
+      } else if (onUpdateTransaction) {
+        await onUpdateTransaction(activeTx.id, updatePayload);
       }
 
       // Micro-delay for visual stamp animation before moving on
@@ -114,6 +132,7 @@ export default function UncategorizedReviewDesk({
         setTransitioning(false);
         setStampStatus(null);
         setDraft(null);
+        setSaveRule(false);
 
         // Advance queue or reset
         if (safeIndex >= uncategorizedList.length - 1) {
@@ -148,7 +167,7 @@ export default function UncategorizedReviewDesk({
 
   const handleTypeChange = (newType) => {
     if (!activeTx) return;
-    const available = categories[newType] || [];
+    const available = newType === "Transfer" ? ["Transfer", "Reimbursed / Net-Zero"] : (categories[newType] || []);
     setDraft({
       txId: activeTx.id,
       desc: editDesc,
@@ -633,11 +652,18 @@ export default function UncategorizedReviewDesk({
                       </span>
                     </div>
 
-                    <div style={{ display: "flex", gap: "16px", fontSize: "11px", color: "rgba(32,30,28,0.55)", fontFamily: "var(--font-ledger)", borderTop: "1px dotted var(--color-paper-grid)", paddingTop: "8px" }}>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "16px", fontSize: "11px", color: "rgba(32,30,28,0.55)", fontFamily: "var(--font-ledger)", borderTop: "1px dotted var(--color-paper-grid)", paddingTop: "8px" }}>
                       <span>DATE: <strong>{formatDateCompact(activeTx.date)}</strong></span>
                       <span>ACCOUNT: <strong>{activeTx.account || "Checking"}</strong></span>
                       <span>PERSON: <strong>{activeTx.person || "Ivan"}</strong></span>
+                      {activeTx.cardSuffix && <span>CARD/ACCT: <strong>...{activeTx.cardSuffix}</strong></span>}
                     </div>
+                    {(reviewHint || activeTx.rawDescription) && (
+                      <div style={{ marginTop: "6px", fontSize: "10.5px", color: "var(--color-ink-blue)", fontFamily: "var(--font-sans)" }}>
+                        {reviewHint && <div style={{ fontWeight: "bold" }}>Tip: {reviewHint}</div>}
+                        {activeTx.rawDescription && <div style={{ opacity: 0.7, fontFamily: "var(--font-ledger)" }}>Bank: {activeTx.rawDescription}</div>}
+                      </div>
+                    )}
                   </div>
 
                   {/* Local Error Feedback */}
@@ -682,7 +708,7 @@ export default function UncategorizedReviewDesk({
                         Ledger Class (Type)
                       </label>
                       <div className="segmented-control" style={{ width: "100%", height: "38px" }}>
-                        {["Expense", "Income", "Bill", "Debt"].map((t) => (
+                        {["Expense", "Income", "Bill", "Debt", "Transfer"].map((t) => (
                           <button
                             key={t}
                             type="button"
@@ -710,7 +736,7 @@ export default function UncategorizedReviewDesk({
                           gap: "10px",
                         }}
                       >
-                        {(QUICK_CATEGORIES[editType] || []).map((catName) => {
+                        {dynamicQuickCategories.map((catName) => {
                           return (
                             <button
                               key={catName}
@@ -752,6 +778,45 @@ export default function UncategorizedReviewDesk({
                       </div>
                     </div>
 
+                    {editType === "Transfer" && (
+                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px" }}>
+                        <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                          <label style={{ fontSize: "10.5px", fontWeight: "bold", textTransform: "uppercase", color: "rgba(32,30,28,0.6)" }}>From Account</label>
+                          <select value={fromAccount} onChange={(e) => setFromAccount(e.target.value)} className="paper-select-recessed" style={{ height: "34px", fontSize: "12px" }}>
+                            <option value="Checking">Checking</option>
+                            <option value="Savings Pool">Savings Pool</option>
+                            <option value="Physical Cash">Physical Cash</option>
+                          </select>
+                        </div>
+                        <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                          <label style={{ fontSize: "10.5px", fontWeight: "bold", textTransform: "uppercase", color: "rgba(32,30,28,0.6)" }}>To Account</label>
+                          <select value={toAccount} onChange={(e) => setToAccount(e.target.value)} className="paper-select-recessed" style={{ height: "34px", fontSize: "12px" }}>
+                            <option value="Physical Cash">Physical Cash</option>
+                            <option value="Savings Pool">Savings Pool</option>
+                            <option value="Checking">Checking</option>
+                          </select>
+                        </div>
+                      </div>
+                    )}
+
+                    {onSaveRuleAndApply && candidateRule && (
+                      <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "11.5px", fontFamily: "var(--font-sans)", cursor: "pointer", padding: "8px 10px", border: "1px dashed var(--color-paper-edge)", borderRadius: "4px", backgroundColor: "rgba(235, 220, 185, 0.2)" }}>
+                        <input
+                          type="checkbox"
+                          checked={saveRule}
+                          onChange={(e) => setSaveRule(e.target.checked)}
+                        />
+                        <span>
+                          Always categorize <strong>{candidateRule.label}</strong> this way
+                          {matchingCount > 0 && (
+                            <span style={{ color: "var(--color-stamp-green)", fontWeight: "bold" }}>
+                              {" "}(+ applies to {matchingCount} matching uncategorized row{matchingCount === 1 ? "" : "s"})
+                            </span>
+                          )}
+                        </span>
+                      </label>
+                    )}
+
                     {/* Input: Complete Dropdown Category Select */}
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 140px", gap: "20px", alignItems: "end" }}>
                       <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
@@ -770,7 +835,7 @@ export default function UncategorizedReviewDesk({
                             lineHeight: "1.2",
                           }}
                         >
-                          {(categories[editType] || []).map((c) => (
+                          {(editType === "Transfer" ? ["Transfer", "Reimbursed / Net-Zero"] : (categories[editType] || [])).map((c) => (
                             <option key={c} value={c}>
                               {c}
                             </option>
